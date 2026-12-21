@@ -19,7 +19,7 @@ const protect = async (req, res, next) => {
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'viewflow_jwt_secret_key');
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
     if (mongoose.connection.readyState === 1) {
       const user = await User.findById(decoded.id).select('-password');
       if (!user) {
@@ -50,7 +50,7 @@ const optionalAuth = async (req, res, next) => {
 
   if (token) {
     try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'viewflow_jwt_secret_key');
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
       const user = await User.findById(decoded.id).select('-password');
       if (user) req.user = user;
     } catch (e) {

@@ -84,6 +84,7 @@ router.post('/create-checkout-session', protect, async (req, res) => {
         }
       ],
       mode: 'subscription',
+      client_reference_id: user._id.toString(),
       subscription_data: {
         metadata: {
           userId: user._id.toString(),
@@ -136,12 +137,29 @@ router.post('/verify-session', protect, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Stripe session not found' });
     }
 
+    // The session must belong to the requesting user: another user's paid
+    // session must not activate a plan on this account.
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+    const sessionOwnerId = session.metadata?.userId || session.client_reference_id;
+    const customerMatches = Boolean(
+      session.customer && user.stripeCustomerId &&
+      String(session.customer) === String(user.stripeCustomerId)
+    );
+    if (sessionOwnerId !== req.user._id.toString() && !customerMatches) {
+      return res.status(403).json({
+        success: false,
+        error: 'This checkout session does not belong to your account'
+      });
+    }
+
     if (session.payment_status === 'paid' || session.status === 'complete') {
       const plan = session.metadata?.plan;
       const billingCycle = session.metadata?.billingCycle || 'monthly';
 
-      const user = await User.findById(req.user._id);
-      if (user && plan) {
+      if (['Starter', 'Growth', 'Enterprise'].includes(plan)) {
         user.subscriptionPlan = plan;
         user.subscriptionBillingCycle = billingCycle;
         user.subscriptionStatus = 'active';
@@ -225,17 +243,18 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
   const sig = req.headers['stripe-signature'];
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
+  if (!webhookSecret || !stripe) {
+    console.error('Stripe webhook rejected: STRIPE_WEBHOOK_SECRET is not configured.');
+    return res.status(503).json({ error: 'Stripe webhook is not configured' });
+  }
+  if (!sig) {
+    return res.status(400).send('Webhook Error: missing stripe-signature header');
+  }
+
   let event;
 
   try {
-    if (webhookSecret && sig && stripe) {
-      event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
-    } else {
-      // In development if webhook secret isn't set, parse body safely
-      event = typeof req.body === 'string' || Buffer.isBuffer(req.body)
-        ? JSON.parse(req.body.toString())
-        : req.body;
-    }
+    event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
   } catch (err) {
     console.error(`⚠️ Webhook signature verification failed:`, err.message);
     return res.status(400).send(`Webhook Error: ${err.message}`);

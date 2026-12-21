@@ -9,9 +9,10 @@ const initReminderScheduler = require('./services/scheduler');
 
 dotenv.config();
 
-// Production check for JWT Secret
-if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'viewflow_jwt_secret_key')) {
-  console.warn('⚠️ WARNING: Using weak or default JWT_SECRET in production is highly insecure. Please set a strong JWT_SECRET.');
+// JWT_SECRET is required: never sign or verify tokens with a known fallback.
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'viewflow_jwt_secret_key') {
+  console.error('FATAL: JWT_SECRET is not set (or is the old known default). Set a strong JWT_SECRET in viewflow-server/.env and restart.');
+  process.exit(1);
 }
 
 const app = express();
