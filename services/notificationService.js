@@ -46,18 +46,68 @@ const sendEmail = async ({ to, subject, html, settings }) => {
 };
 
 /**
- * Dispatch an instant mobile alert via WhatsApp using CallMeBot Free API.
- * Completely free, no credit card or business account required.
- * Docs: https://www.callmebot.com/blog/free-api-whatsapp-messages/
+ * Dispatch an instant mobile alert via WhatsApp using Meta's official WhatsApp Cloud API
+ * (with optional CallMeBot fallback if WHATSAPP_API_KEY is configured).
  */
 const sendWhatsApp = async ({ to, message, settings }) => {
   const targetPhone = to || process.env.WHATSAPP_PHONE || settings?.agentPhone;
-  const apiKey = process.env.WHATSAPP_API_KEY;
+  const cleanPhone = targetPhone ? targetPhone.replace(/[^0-9]/g, '') : '';
 
-  if (targetPhone && apiKey) {
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+
+  if (cleanPhone && accessToken && phoneNumberId) {
     try {
-      // Clean phone number (must be international format e.g. +8801700000000 or 8801700000000)
-      const cleanPhone = targetPhone.replace(/[^0-9]/g, '');
+      const apiVersion = process.env.WHATSAPP_API_VERSION || 'v21.0';
+      const url = `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`;
+      const templateName = process.env.WHATSAPP_TEMPLATE_NAME;
+
+      const payload = templateName
+        ? {
+            messaging_product: 'whatsapp',
+            to: cleanPhone,
+            type: 'template',
+            template: {
+              name: templateName,
+              language: { code: process.env.WHATSAPP_TEMPLATE_LANG || 'en_US' }
+            }
+          }
+        : {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: cleanPhone,
+            type: 'text',
+            text: { preview_url: false, body: message }
+          };
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (res.ok && data?.messages?.[0]?.id) {
+        return { success: true, provider: 'whatsapp_cloud', messageId: data.messages[0].id };
+      }
+      return {
+        success: false,
+        provider: 'whatsapp_cloud',
+        error: data?.error?.message || 'WhatsApp Cloud API request failed'
+      };
+    } catch (err) {
+      console.error('[WhatsApp Cloud API Error]:', err.message);
+      return { success: false, provider: 'whatsapp_cloud', error: err.message };
+    }
+  }
+
+  // Optional CallMeBot fallback
+  const apiKey = process.env.WHATSAPP_API_KEY;
+  if (cleanPhone && apiKey) {
+    try {
       const encodedMsg = encodeURIComponent(message);
       const url = `https://api.callmebot.com/whatsapp.php?phone=${cleanPhone}&text=${encodedMsg}&apikey=${apiKey}`;
 
@@ -75,11 +125,11 @@ const sendWhatsApp = async ({ to, message, settings }) => {
   }
 
   // Safe simulation mode
-  console.log(`💬 [FREE WHATSAPP ALERT (SIMULATED)] Phone: "${targetPhone || 'Default'}" | Text: "${message}"`);
+  console.log(`💬 [WHATSAPP ALERT (SIMULATED)] Phone: "${targetPhone || 'Default'}" | Text: "${message}"`);
   return {
     success: true,
     simulated: true,
-    message: `WhatsApp alert logged (Simulated). Add WHATSAPP_API_KEY in .env for live messages.`
+    message: 'WhatsApp alert logged (Simulated). Add WHATSAPP_ACCESS_TOKEN & WHATSAPP_PHONE_NUMBER_ID in .env for live messages.'
   };
 };
 

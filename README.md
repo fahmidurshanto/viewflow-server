@@ -106,8 +106,10 @@ Copy `.env.example` to `.env` and fill in:
 | `CLOUDINARY_API_SECRET` | For uploads | Cloudinary API secret. |
 | `GMAIL_USER` | For email | Gmail address used to send reminder email. |
 | `GMAIL_APP_PASSWORD` | For email | Google App Password for that account. |
-| `WHATSAPP_API_KEY` | No | CallMeBot API key for live WhatsApp alerts. Without it, WhatsApp sends are simulated/logged. |
-| `WHATSAPP_PHONE` | No | Phone number registered with CallMeBot. |
+| `WHATSAPP_ACCESS_TOKEN` | No | Meta WhatsApp Cloud API access token for live WhatsApp alerts. Without it, WhatsApp sends are simulated/logged. |
+| `WHATSAPP_PHONE_NUMBER_ID` | No | Meta WhatsApp Cloud API Phone Number ID. |
+| `WHATSAPP_PHONE` | No | Default recipient phone number (international format) if not set in agency settings. |
+| `WHATSAPP_TEMPLATE_NAME` | No | Optional Meta template name (e.g. `hello_world` for sandbox testing outside a 24h reply window). |
 | `STRIPE_SECRET_KEY` | For billing | Stripe secret key. Without it, payment endpoints are disabled. |
 | `STRIPE_WEBHOOK_SECRET` | For billing | Signing secret for the Stripe webhook endpoint. |
 
