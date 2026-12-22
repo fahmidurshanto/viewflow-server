@@ -201,7 +201,7 @@ Base URL: `http://localhost:5000/api`. "Auth" means a valid session cookie
 | Growth | $79 | $756 | Unlimited | Yes | Yes |
 | Enterprise | $199 | $1,908 | Unlimited | Yes | Yes |
 
-Enterprise also enables whitelabel. Plan rules live in `config/plans.js`
+Plan rules live in `config/plans.js`
 and are enforced by `middleware/planAccess.js`.
 
 ## Scripts
@@ -230,17 +230,53 @@ utils/         templateEngine.js (reminder message templates)
 seed.js        Demo data seeder
 ```
 
-## Deployment notes
+## Deployment
 
-- Set `NODE_ENV=production` and a strong `JWT_SECRET`; the server warns at
-  boot if the default secret is used in production.
-- Point `FRONTEND_URL` at the deployed frontend origin — CORS is
-  credentialed, so a wildcard origin will not work with cookies.
-- Register the Stripe webhook endpoint
-  (`https://<your-api>/api/payment/webhook`) in the Stripe dashboard and set
-  `STRIPE_WEBHOOK_SECRET` to its signing secret.
-- The reminder scheduler runs inside this process, so keep at least one
-  instance running continuously for reminders to fire.
+Two supported routes. In both: set `NODE_ENV=production` and a strong
+`JWT_SECRET` in `.env` (the server refuses to boot without one), point
+`FRONTEND_URL` at the deployed frontend origin (CORS is credentialed, so
+a wildcard origin will not work with cookies), and register the Stripe
+webhook endpoint (`https://<your-api>/api/payment/webhook`) in the Stripe
+dashboard with `STRIPE_WEBHOOK_SECRET` set to its signing secret. The
+reminder scheduler runs inside this process, so keep at least one instance
+running continuously for reminders to fire. MongoDB can be Atlas or a
+self-hosted instance; only `MONGODB_URI` changes.
+
+### Route A — cPanel / Passenger shared hosting (API) + Vercel (frontend)
+
+This is the setup the live demo runs on.
+
+1. Create a subdomain for the API (e.g. `api.example.com`) and a Node.js
+   app for it in your hosting panel, with `index.js` as the startup file.
+2. In the app folder (terminal access):
+   ```bash
+   git clone https://github.com/fahmidurshanto/viewflow-server.git .
+   npm install --omit=dev
+   cp .env.example .env   # then fill in real values
+   mkdir -p tmp && touch tmp/restart.txt
+   ```
+   `tmp/restart.txt` is how Passenger restarts the app — touch it again
+   after every `git pull` or `.env` change.
+3. Verify: `curl https://api.example.com/api/health`.
+4. Deploy the frontend on Vercel (see the frontend README, Route A) with
+   `NEXT_PUBLIC_API_URL=https://api.example.com/api`, then set
+   `FRONTEND_URL=https://<your-vercel-domain>` in this `.env` and restart
+   with `touch tmp/restart.txt`.
+
+### Route B — VPS / Docker / local
+
+```bash
+git clone https://github.com/fahmidurshanto/viewflow-server.git
+cd viewflow-server
+npm install --omit=dev
+cp .env.example .env     # fill in MONGODB_URI, JWT_SECRET, FRONTEND_URL, ...
+npm start                # listens on PORT (default 5000)
+```
+
+Run it under your process manager (systemd, PM2) or in a Node 20+
+container behind a reverse proxy with HTTPS. For local development,
+`npm run dev` (nodemon) against a local MongoDB or Atlas works with the
+same `.env`.
 
 ## Companion repository
 
