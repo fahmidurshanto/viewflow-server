@@ -133,15 +133,18 @@ app.use('/api/activities', require('./routes/activities'));
 
 const PORT = process.env.PORT || 5000;
 
-// Only connect to the database, start the scheduler and listen when this
-// file is run directly (npm start / Passenger). Requiring it (tests) just
-// returns the configured Express app.
-if (require.main === module) {
-  connectDB();
-  initReminderScheduler();
+// Start listening immediately unless tests opt out. Do NOT gate this on
+// require.main === module: Passenger loads the startup file through its
+// node-loader (require), so require.main is the loader, not this file, and
+// a require.main check would never listen (spawn handshake timeout).
+// Tests set VIEWFLOW_NO_LISTEN=1 before requiring the app.
+if (process.env.VIEWFLOW_NO_LISTEN !== "1") {
   app.listen(PORT, () => {
     console.log(`🚀 ViewFlow API server running on port ${PORT}`);
   });
+  // DB connect + scheduler after listen so boot never blocks the handshake.
+  connectDB();
+  initReminderScheduler();
 }
 
 module.exports = app;

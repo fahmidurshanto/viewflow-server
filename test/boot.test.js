@@ -1,5 +1,6 @@
 // Boot behaviour: the real index.js, required as an app (no DB connection,
 // no listener) and spawned as a process for secret-rejection checks.
+process.env.VIEWFLOW_NO_LISTEN = '1';
 process.env.JWT_SECRET = 'test-only-secret-0123456789abcdef0123456789abcdef';
 
 const { test } = require('node:test');
