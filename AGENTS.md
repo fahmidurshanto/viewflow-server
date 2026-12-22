@@ -26,7 +26,11 @@ Read `README.md` for the full API reference and deployment routes.
   (5-minute reminder cron)
 - `config/` — `db.js` (Mongo connection), `plans.js` (plan definitions)
 - `utils/` — `templateEngine.js` (message templates)
-- `seed.js` — demo data seeder (see warning below)
+- `seed.js` — demo account + data seeder, the single seed path (see warning below)
+- `services/demoData.js` — shared demo fixtures, reset/seed gates
+- `middleware/roles.js` — `requireRole` gate for admin-only endpoints
+- `utils/validation.js` — stage allow-list, regex escape, JWT secret check, viewing overlap
+- `test/` — `node:test` suite (models stubbed in require cache, no MongoDB)
 
 ## Run locally
 
@@ -37,8 +41,12 @@ npm run dev            # nodemon, http://localhost:5000
 npm start              # plain node, for production-style runs
 ```
 
-Warning: `npm run seed` clears the seeded collections and loads demo data.
-Never run it against a production database.
+Warning: `npm run seed` creates/refreshes the demo account
+(`agent@viewflow.demo`, `agency_admin`) and reloads its demo data. The demo
+password comes from `SEED_DEMO_PASSWORD` or is generated and printed once —
+there is no default. Seeding is refused with `NODE_ENV=production`; delete
+the demo account before any production use. The reset-demo endpoints need
+`ENABLE_DEMO_RESET=true` (non-production) plus the `agency_admin` role.
 
 ## Environment variables
 
@@ -46,6 +54,7 @@ Names only — real values belong in `.env`, never in git. See
 `.env.example` and the README table for descriptions.
 
 - `PORT`, `NODE_ENV`, `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`
+- Dev/demo only: `SEED_DEMO_PASSWORD`, `ENABLE_DEMO_RESET`
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - `GMAIL_USER`, `GMAIL_APP_PASSWORD`
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
@@ -56,8 +65,16 @@ Names only — real values belong in `.env`, never in git. See
 ## Auth
 
 - Login issues a JWT in an HttpOnly cookie; `Authorization: Bearer` also works.
-- The server refuses to boot without a real `JWT_SECRET` — there is no
-  hardcoded fallback, and adding one back is a security regression.
+- The server refuses to boot without a real `JWT_SECRET` (missing,
+  placeholder, or <32 characters) — there is no hardcoded fallback, and
+  adding one back is a security regression.
+- `protect` never invents a fallback/demo user: when MongoDB is down it
+  returns 503. Keep it that way.
+- Roles are `agent` (self-registered default) and `agency_admin` (seeded
+  demo / promoted owners). Routes are per-tenant owner-scoped for both
+  roles; `requireRole('agency_admin')` gates only the demo reset endpoints.
+  Do not gate ordinary tenant routes by role without a migration for
+  existing `agent` accounts.
 - Cross-site deployments (frontend on another domain) need
   `NODE_ENV=production` and an https `FRONTEND_URL` so the cookie is sent
   with `SameSite=None; Secure`.
@@ -90,6 +107,9 @@ See README "Deployment" for both supported routes:
 
 ## Tests
 
-There is no automated test suite yet (`npm test` is a placeholder).
-Verify changes by booting the server and exercising the affected
-endpoints; say plainly what was and was not tested.
+`npm test` runs the built-in `node:test` suite in `test/` — no extra
+dependencies and no MongoDB needed (models are stubbed in the require
+cache; route handlers, middleware and helpers run for real). It does not
+exercise a real database, so for DB-touching changes also boot the server
+on an alternate port and exercise the affected endpoints; say plainly what
+was and was not tested.

@@ -81,12 +81,24 @@ Check it is up:
 curl http://localhost:5000/api/health
 ```
 
-Optional demo data (properties, leads, viewings, tasks, activities —
-**this clears those collections first**, so only run it on a dev database):
+Optional demo data — `npm run seed` is the single seed path for this
+server. It creates/refreshes the demo account (`agent@viewflow.demo`,
+`agency_admin`) and loads demo properties, leads, viewings, tasks and
+activities owned by that account; only the demo account's data (plus legacy
+unowned seed records) is cleared, other tenants are untouched:
 
 ```bash
 npm run seed
 ```
+
+The demo password comes from `SEED_DEMO_PASSWORD` when set, otherwise a
+random one is generated and printed once — save it from the terminal
+output. There is no default demo password. Seeding is refused when
+`NODE_ENV=production`, and the demo account must be deleted before any
+production use. The in-app demo reset endpoints
+(`POST /api/analytics/reset-demo`, `POST /api/settings/reset-demo`) are
+disabled unless `ENABLE_DEMO_RESET=true` in a non-production environment,
+and additionally require the `agency_admin` role.
 
 Then start the [frontend](https://github.com/fahmidurshanto/viewflow),
 which expects this API at `http://localhost:5000/api` by default.
@@ -99,7 +111,7 @@ Copy `.env.example` to `.env` and fill in:
 | --- | --- | --- |
 | `PORT` | No | Port to listen on. Defaults to `5000`. |
 | `MONGODB_URI` | Yes | MongoDB connection string (Atlas or local). Falls back to `mongodb://localhost:27017/viewflow`. |
-| `JWT_SECRET` | Yes | Secret used to sign session tokens. Use a strong value in production. |
+| `JWT_SECRET` | Yes | Secret used to sign session tokens. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. The server refuses to boot with a missing, placeholder or shorter-than-32-characters value. |
 | `FRONTEND_URL` | Yes | Frontend origin allowed by CORS (credentialed). Defaults to `http://localhost:3000`. |
 | `CLOUDINARY_CLOUD_NAME` | For uploads | Cloudinary cloud name for property images. |
 | `CLOUDINARY_API_KEY` | For uploads | Cloudinary API key. |
@@ -112,8 +124,15 @@ Copy `.env.example` to `.env` and fill in:
 | `WHATSAPP_TEMPLATE_NAME` | No | Optional Meta template name (e.g. `hello_world` for sandbox testing outside a 24h reply window). |
 | `STRIPE_SECRET_KEY` | For billing | Stripe secret key. Without it, payment endpoints are disabled. |
 | `STRIPE_WEBHOOK_SECRET` | For billing | Signing secret for the Stripe webhook endpoint. |
+| `SEED_DEMO_PASSWORD` | No (dev only) | Password for the seeded demo account. Unset = random, printed once by `npm run seed`. |
+| `ENABLE_DEMO_RESET` | No (dev only) | Set to `true` (non-production only) to enable the `agency_admin`-only demo reset endpoints. Disabled by default. |
 
 ## API reference
+
+Roles: self-registered users are `agent`; `agency_admin` is for the seeded
+demo account / manually promoted owners. Almost every route is per-tenant
+and owner-scoped, so both roles can use it; only the destructive demo
+reset endpoints are gated with `requireRole('agency_admin')`.
 
 Base URL: `http://localhost:5000/api`. "Auth" means a valid session cookie
 (or Bearer token) is required.
@@ -178,12 +197,12 @@ Base URL: `http://localhost:5000/api`. "Auth" means a valid session cookie
 | Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
 | GET | `/analytics` | Yes | Dashboard metrics |
-| POST | `/analytics/reset-demo` | Yes | Reset demo data (disabled in production) |
+| POST | `/analytics/reset-demo` | Yes (`agency_admin`) | Reset demo data (only with `ENABLE_DEMO_RESET=true`, never in production) |
 | GET | `/settings` | Yes | Agency / reminder settings |
 | PUT | `/settings` | Yes | Update settings |
 | POST | `/settings/test-email` | Yes | Send a test email |
 | POST | `/settings/test-whatsapp` | Yes | Send a test WhatsApp message (Growth+) |
-| POST | `/settings/reset-demo` | Yes | Reset demo data |
+| POST | `/settings/reset-demo` | Yes (`agency_admin`) | Reset demo data (only with `ENABLE_DEMO_RESET=true`, never in production) |
 | GET | `/activities` | Yes | Activity feed (`limit`, `unreadOnly`) |
 | PUT | `/activities/mark-read` | Yes | Mark activities as read |
 | POST | `/activities` | Yes | Create an activity entry |
@@ -210,24 +229,34 @@ and are enforced by `middleware/planAccess.js`.
 | --- | --- |
 | `npm run dev` | Start with nodemon (auto-restart) |
 | `npm start` | Start with Node |
-| `npm run seed` | Seed demo data (clears the seeded collections first) |
+| `npm run seed` | Seed demo account + data (dev only; refused in production) |
+| `npm test` | Run the test suite (built-in `node:test`, no MongoDB needed) |
 
-`npm test` is currently a placeholder — there is no automated test suite
-yet.
+Tests use the built-in Node test runner (`node:test`, no extra
+dependencies) and stub the Mongoose models in the require cache, so
+`npm test` passes without a running MongoDB. They cover auth/401 and
+DB-down 503 behaviour, tenant ownership scoping, lead stage validation,
+regex-escaped search, viewing overlap conflicts, demo-reset gating and
+boot-time secret rejection. They do not exercise a real database.
 
 ## Project structure
 
 ```text
 index.js       App entry: security middleware, rate limits, route mounting
 config/        db.js (MongoDB connection), plans.js (plan limits)
-middleware/    auth.js (JWT cookie/Bearer), planAccess.js (plan gating)
+middleware/    auth.js (JWT cookie/Bearer), roles.js (requireRole),
+               planAccess.js (plan gating)
 models/        User, Property, Lead, Viewing, Task, Settings, ActivityLog
 routes/        auth, properties, leads, viewings, tasks, analytics,
                settings, activities, upload, payment
 services/      notificationService.js (email/WhatsApp),
-               scheduler.js (5-minute reminder cron)
-utils/         templateEngine.js (reminder message templates)
-seed.js        Demo data seeder
+               scheduler.js (5-minute reminder cron),
+               demoData.js (shared demo fixtures + reset/seed gates)
+utils/         templateEngine.js (reminder message templates),
+               validation.js (stage allow-list, regex escape, JWT secret
+               check, viewing overlap)
+test/          node:test suite (models stubbed, no MongoDB needed)
+seed.js        Demo account + data seeder (npm run seed)
 ```
 
 ## Deployment
