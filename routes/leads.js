@@ -2,8 +2,10 @@ const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
 const Lead = require('../models/Lead');
+const Property = require('../models/Property');
 const ActivityLog = require('../models/ActivityLog');
 const { protect } = require('../middleware/auth');
+const { LEAD_STAGES, isValidLeadStage, sanitizeSearchTerm } = require('../utils/validation');
 
 // GET all leads (Protected - tenant isolated)
 router.get('/', protect, async (req, res) => {
@@ -12,13 +14,16 @@ router.get('/', protect, async (req, res) => {
     let query = { user: req.user._id };
     if (stage) query.stage = stage;
     if (search) {
+      // Literal substring search: escape regex metacharacters and cap the
+      // term length so crafted input cannot inject a pattern.
+      const term = sanitizeSearchTerm(search);
       query.$and = [
         { user: req.user._id },
         {
           $or: [
-            { name: { $regex: search, $options: 'i' } },
-            { email: { $regex: search, $options: 'i' } },
-            { phone: { $regex: search, $options: 'i' } }
+            { name: { $regex: term, $options: 'i' } },
+            { email: { $regex: term, $options: 'i' } },
+            { phone: { $regex: term, $options: 'i' } }
           ]
         }
       ];
@@ -39,7 +44,7 @@ router.get('/:id', protect, async (req, res) => {
     }
     const lead = await Lead.findOne({ _id: req.params.id, user: req.user._id }).populate('interestedProperty');
     if (!lead) return res.status(404).json({ error: 'Lead not found or access denied' });
-    const activities = await ActivityLog.find({ lead: lead._id }).sort({ createdAt: -1 });
+    const activities = await ActivityLog.find({ lead: lead._id, user: req.user._id }).sort({ createdAt: -1 });
     res.json({ lead, activities });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -49,8 +54,36 @@ router.get('/:id', protect, async (req, res) => {
 // CREATE lead (Protected)
 router.post('/', protect, async (req, res) => {
   try {
+    // Whitelist assignable fields: never spread req.body into the model
+    // (that would let callers set owner/tenant or other internal fields).
+    const {
+      name, email, phone, stage, budget,
+      preferredLocation, interestedProperty, notes, source
+    } = req.body;
+    if (stage !== undefined && !isValidLeadStage(stage)) {
+      return res.status(400).json({ error: `Invalid stage. Allowed stages: ${LEAD_STAGES.join(', ')}` });
+    }
+    let propertyId = null;
+    if (interestedProperty) {
+      if (!mongoose.isValidObjectId(interestedProperty)) {
+        return res.status(404).json({ error: 'Interested property not found' });
+      }
+      const property = await Property.findOne({ _id: interestedProperty, user: req.user._id });
+      if (!property) {
+        return res.status(404).json({ error: 'Interested property not found' });
+      }
+      propertyId = property._id;
+    }
     const leadData = {
-      ...req.body,
+      name,
+      email,
+      phone,
+      stage,
+      budget,
+      preferredLocation,
+      interestedProperty: propertyId,
+      notes,
+      source,
       user: req.user._id
     };
     const lead = new Lead(leadData);
@@ -74,6 +107,9 @@ router.patch('/:id/stage', protect, async (req, res) => {
       return res.status(404).json({ error: 'Lead not found' });
     }
     const { stage } = req.body;
+    if (!isValidLeadStage(stage)) {
+      return res.status(400).json({ error: `Invalid stage. Allowed stages: ${LEAD_STAGES.join(', ')}` });
+    }
     const oldLead = await Lead.findOne({ _id: req.params.id, user: req.user._id });
     if (!oldLead) return res.status(404).json({ error: 'Lead not found or access denied' });
     const previousStage = oldLead.stage;

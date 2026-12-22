@@ -18,26 +18,29 @@ const protect = async (req, res, next) => {
     return res.status(401).json({ error: 'Not authorized, no token provided' });
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    if (mongoose.connection.readyState === 1) {
-      const user = await User.findById(decoded.id).select('-password');
-      if (!user) {
-        return res.status(401).json({ error: 'User not found or token invalid' });
-      }
-      req.user = user;
-    } else {
-      req.user = {
-        _id: decoded.id,
-        name: 'Demo Agent',
-        email: 'agent@viewflow.demo',
-        role: 'agent'
-      };
-    }
-    next();
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
   } catch (err) {
     return res.status(401).json({ error: 'Token verification failed: ' + err.message });
   }
+
+  // Never invent a fallback/demo user when the database is unreachable:
+  // a valid token alone does not prove the account still exists.
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ error: 'Database unavailable, please try again shortly' });
+  }
+
+  try {
+    const user = await User.findById(decoded.id).select('-password');
+    if (!user) {
+      return res.status(401).json({ error: 'User not found or token invalid' });
+    }
+    req.user = user;
+  } catch (err) {
+    return res.status(503).json({ error: 'Database unavailable, please try again shortly' });
+  }
+  return next();
 };
 
 const optionalAuth = async (req, res, next) => {
@@ -48,7 +51,7 @@ const optionalAuth = async (req, res, next) => {
     token = req.headers.authorization.split(' ')[1];
   }
 
-  if (token) {
+  if (token && mongoose.connection.readyState === 1) {
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       const user = await User.findById(decoded.id).select('-password');

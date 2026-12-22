@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
 const ActivityLog = require('../models/ActivityLog');
+const Lead = require('../models/Lead');
+const Property = require('../models/Property');
+const Viewing = require('../models/Viewing');
 const { protect } = require('../middleware/auth');
 
 /**
@@ -68,6 +71,24 @@ router.post('/', protect, async (req, res) => {
     const { lead, property, viewing, type, title, note } = req.body;
     if (!note) {
       return res.status(400).json({ error: 'Activity note is required' });
+    }
+
+    // Referenced records must belong to the caller; otherwise an activity
+    // could be attached to (and leak into) another tenant's records.
+    const references = [
+      ['Lead', Lead, lead],
+      ['Property', Property, property],
+      ['Viewing', Viewing, viewing]
+    ];
+    for (const [label, Model, id] of references) {
+      if (!id) continue;
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(404).json({ error: `${label} not found` });
+      }
+      const owned = await Model.findOne({ _id: id, user: req.user._id });
+      if (!owned) {
+        return res.status(404).json({ error: `${label} not found` });
+      }
     }
 
     const activity = await ActivityLog.create({
