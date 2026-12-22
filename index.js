@@ -6,12 +6,15 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const connectDB = require('./config/db');
 const initReminderScheduler = require('./services/scheduler');
+const { validateJwtSecret } = require('./utils/validation');
 
 dotenv.config();
 
-// JWT_SECRET is required: never sign or verify tokens with a known fallback.
-if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'viewflow_jwt_secret_key') {
-  console.error('FATAL: JWT_SECRET is not set (or is the old known default). Set a strong JWT_SECRET in viewflow-server/.env and restart.');
+// JWT_SECRET is required: never sign or verify tokens with a missing,
+// short, placeholder or otherwise well-known fallback value.
+const jwtSecretError = validateJwtSecret(process.env.JWT_SECRET);
+if (jwtSecretError) {
+  console.error(`FATAL: ${jwtSecretError}. Generate a strong secret (see .env.example), set JWT_SECRET in viewflow-server/.env and restart.`);
   process.exit(1);
 }
 
@@ -104,11 +107,6 @@ app.use('/api/payment/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '10mb' }));
 app.use(cookieParser());
 
-// Database connection
-connectDB();
-
-// Initialize scheduler
-initReminderScheduler();
 
 // Base API route
 app.get('/api/health', (req, res) => {
@@ -135,6 +133,15 @@ app.use('/api/activities', require('./routes/activities'));
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-  console.log(`🚀 ViewFlow API server running on port ${PORT}`);
-});
+// Only connect to the database, start the scheduler and listen when this
+// file is run directly (npm start / Passenger). Requiring it (tests) just
+// returns the configured Express app.
+if (require.main === module) {
+  connectDB();
+  initReminderScheduler();
+  app.listen(PORT, () => {
+    console.log(`🚀 ViewFlow API server running on port ${PORT}`);
+  });
+}
+
+module.exports = app;

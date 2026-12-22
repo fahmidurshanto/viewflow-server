@@ -65,7 +65,7 @@ This repository is the **API server**. The web client lives in
 
 ## Getting started
 
-Prerequisites: Node.js, npm, and a MongoDB database (local or Atlas).
+Prerequisites: Node.js 20+ (see `.nvmrc` / `engines`), npm, and a MongoDB database (local or Atlas).
 
 ```bash
 git clone https://github.com/fahmidurshanto/viewflow-server.git
@@ -251,7 +251,7 @@ This is the setup the live demo runs on.
 2. In the app folder (terminal access):
    ```bash
    git clone https://github.com/fahmidurshanto/viewflow-server.git .
-   npm install --omit=dev
+   npm ci --omit=dev
    cp .env.example .env   # then fill in real values
    mkdir -p tmp && touch tmp/restart.txt
    ```
@@ -268,7 +268,7 @@ This is the setup the live demo runs on.
 ```bash
 git clone https://github.com/fahmidurshanto/viewflow-server.git
 cd viewflow-server
-npm install --omit=dev
+npm ci --omit=dev
 cp .env.example .env     # fill in MONGODB_URI, JWT_SECRET, FRONTEND_URL, ...
 npm start                # listens on PORT (default 5000)
 ```
