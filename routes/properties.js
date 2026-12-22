@@ -2,18 +2,17 @@ const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
 const Property = require('../models/Property');
-const { optionalAuth, protect } = require('../middleware/auth');
+const { protect } = require('../middleware/auth');
 const { checkPropertyLimit } = require('../middleware/planAccess');
 
-// GET all properties
-router.get('/', optionalAuth, async (req, res) => {
+// GET all properties (authenticated; strict multi-tenant isolation).
+// The frontend only lists properties after login, and the public booking
+// page uses GET /:id below, so the full list is never public: an
+// unauthenticated request must not enumerate every tenant's listings.
+router.get('/', protect, async (req, res) => {
   try {
     const { status, type, search } = req.query;
-    let query = {};
-    if (req.user) {
-      // Strict multi-tenant isolation: Only user's own properties
-      query.user = req.user._id;
-    }
+    let query = { user: req.user._id };
     if (status) query.status = status;
     if (type) query.type = type;
     if (search) {
@@ -29,13 +28,18 @@ router.get('/', optionalAuth, async (req, res) => {
   }
 });
 
-// GET single property
+// GET single property (public, for the client booking page).
+// Only the fields the booking page needs are exposed, and the owner's
+// email is never included; name/agency/phone power the WhatsApp contact
+// button shown after a booking is confirmed.
 router.get('/:id', async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ error: 'Property not found' });
     }
-    const property = await Property.findById(req.params.id).populate('user', 'name email phone agencyName');
+    const property = await Property.findById(req.params.id)
+      .select('title description price type propertyType status address specs images featured createdAt updatedAt user')
+      .populate('user', 'name phone agencyName');
     if (!property) return res.status(404).json({ error: 'Property not found' });
     res.json(property);
   } catch (err) {
