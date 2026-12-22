@@ -44,9 +44,11 @@ const sendTokenResponse = (user, statusCode, res) => {
         agencyName: user.agencyName,
         phone: user.phone,
         role: user.role,
-        subscriptionPlan: user.subscriptionPlan || 'Growth',
-        subscriptionBillingCycle: user.subscriptionBillingCycle || 'monthly',
-        subscriptionStatus: user.subscriptionStatus || 'trial',
+        // Report the stored values as-is: plan/trial are set explicitly at
+        // registration (and changed only via Stripe), never granted here.
+        subscriptionPlan: user.subscriptionPlan,
+        subscriptionBillingCycle: user.subscriptionBillingCycle,
+        subscriptionStatus: user.subscriptionStatus,
         trialStartedAt: user.trialStartedAt,
         trialEndsAt: user.trialEndsAt
       }
@@ -83,7 +85,16 @@ router.post('/register', async (req, res) => {
       email: email.toLowerCase(),
       password: hashedPassword,
       agencyName: agencyName || 'Independent Real Estate Agency',
-      phone: phone || ''
+      phone: phone || '',
+      // Explicit server-side defaults for a new account: Growth plan on a
+      // 30-day trial. Clients cannot choose plan/status/role at register;
+      // plan changes happen only through Stripe (see routes/payment.js).
+      role: 'agent',
+      subscriptionPlan: 'Growth',
+      subscriptionBillingCycle: 'monthly',
+      subscriptionStatus: 'trial',
+      trialStartedAt: new Date(),
+      trialEndsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
     });
 
     sendTokenResponse(user, 201, res);

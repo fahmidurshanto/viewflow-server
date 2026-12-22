@@ -8,6 +8,7 @@ const ActivityLog = require('../models/ActivityLog');
 const Settings = require('../models/Settings');
 const { protect } = require('../middleware/auth');
 const { sendEmail, sendWhatsApp } = require('../services/notificationService');
+const { findViewingConflict } = require('../utils/validation');
 
 // GET viewings (Protected - tenant isolated)
 router.get('/', protect, async (req, res) => {
@@ -107,18 +108,13 @@ router.post('/', protect, async (req, res) => {
     }
 
     const duration = Number(durationMinutes) || 45;
-    const endTime = new Date(startTime.getTime() + duration * 60000);
 
     const activeViewings = await Viewing.find({
       property,
       status: { $in: ['Scheduled', 'Confirmed'] }
     }).populate('lead property');
 
-    const conflicting = activeViewings.find((v) => {
-      const vStart = new Date(v.scheduledDate).getTime();
-      const vEnd = vStart + (v.durationMinutes || 45) * 60000;
-      return startTime.getTime() < vEnd && endTime.getTime() > vStart;
-    });
+    const conflicting = findViewingConflict(activeViewings, startTime, duration);
 
     if (conflicting) {
       const conflictTime = new Date(conflicting.scheduledDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
