@@ -11,15 +11,24 @@ const signToken = (id) => {
   });
 };
 
+// Cross-site deployments (e.g. frontend on Vercel, API on another domain)
+// need SameSite=None + Secure. Treat an https FRONTEND_URL as production too,
+// so a missing NODE_ENV on the host cannot silently break login cookies.
+// Local http dev keeps Lax/non-secure so localhost keeps working.
+const isCrossSiteProduction = () =>
+  process.env.NODE_ENV === 'production' ||
+  (process.env.FRONTEND_URL || '').startsWith('https://');
+
 const sendTokenResponse = (user, statusCode, res) => {
   const token = signToken(user._id);
+  const crossSite = isCrossSiteProduction();
 
   // HttpOnly Cookie Options
   const cookieOptions = {
     httpOnly: true,
     expires: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-    secure: process.env.NODE_ENV === 'production'
+    sameSite: crossSite ? 'none' : 'lax',
+    secure: crossSite
   };
 
   res
@@ -109,11 +118,12 @@ router.post('/login', async (req, res) => {
 
 // LOGOUT (/api/auth/logout)
 router.post('/logout', (req, res) => {
+  const crossSite = isCrossSiteProduction();
   res.cookie('viewflow_token', '', {
     httpOnly: true,
     expires: new Date(0),
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-    secure: process.env.NODE_ENV === 'production'
+    sameSite: crossSite ? 'none' : 'lax',
+    secure: crossSite
   });
   res.json({ success: true, message: 'Logged out successfully' });
 });

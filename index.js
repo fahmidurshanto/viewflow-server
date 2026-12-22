@@ -73,8 +73,28 @@ const bookingLimiter = rateLimit({
 app.use('/api/viewings/public-book', bookingLimiter);
 
 // Middlewares
+// Allow the configured frontend origin(s), local dev, and Vercel
+// production/preview deployments. FRONTEND_URL may hold a comma-separated
+// list; set it to the exact Vercel domain once known.
+const configuredOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+const allowedOrigins = new Set([
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  ...configuredOrigins
+]);
+const vercelOriginPattern = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
+
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin(origin, callback) {
+    // Non-browser clients (curl, health checks) send no Origin header.
+    if (!origin || allowedOrigins.has(origin.replace(/\/$/, '')) || vercelOriginPattern.test(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
+  },
   credentials: true
 }));
 
