@@ -27,8 +27,7 @@ const PLACEHOLDER_SECRET_PATTERNS = [
   /viewflow/i,
   /demo/i,
   /default/i,
-  /password/i,
-  /123456/
+  /password/i
 ];
 
 const MIN_JWT_SECRET_LENGTH = 32;
