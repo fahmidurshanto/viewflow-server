@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const connectDB = require('./config/db');
 const initReminderScheduler = require('./services/scheduler');
 const { validateJwtSecret } = require('./utils/validation');
+const { buildCorsOptions } = require('./config/cors');
 
 dotenv.config();
 
@@ -75,31 +76,10 @@ const bookingLimiter = rateLimit({
 });
 app.use('/api/viewings/public-book', bookingLimiter);
 
-// Middlewares
-// Allow the configured frontend origin(s), local dev, and Vercel
-// production/preview deployments. FRONTEND_URL may hold a comma-separated
-// list; set it to the exact Vercel domain once known.
-const configuredOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
-  .split(',')
-  .map((origin) => origin.trim().replace(/\/$/, ''))
-  .filter(Boolean);
-const allowedOrigins = new Set([
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  ...configuredOrigins
-]);
-const vercelOriginPattern = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
-
-app.use(cors({
-  origin(origin, callback) {
-    // Non-browser clients (curl, health checks) send no Origin header.
-    if (!origin || allowedOrigins.has(origin.replace(/\/$/, '')) || vercelOriginPattern.test(origin)) {
-      return callback(null, true);
-    }
-    return callback(null, false);
-  },
-  credentials: true
-}));
+// Credentialed CORS (see config/cors.js): exact FRONTEND_URL / CORS_ORIGINS
+// origins always; localhost/127.0.0.1 on any port only outside production;
+// no wildcard (preview deployments must be listed in CORS_ORIGINS).
+app.use(cors(buildCorsOptions()));
 
 // Stripe webhook requires raw body buffer for signature verification
 app.use('/api/payment/webhook', express.raw({ type: 'application/json' }));

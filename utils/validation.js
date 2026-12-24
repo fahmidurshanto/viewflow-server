@@ -5,6 +5,13 @@ const LEAD_STAGES = ['Enquiry', 'Contacted', 'Viewing', 'Offer', 'Closed'];
 
 const isValidLeadStage = (stage) => LEAD_STAGES.includes(stage);
 
+// Whether the lead wants to buy or rent. Optional: legacy leads created
+// before this field existed keep intent === null (unknown) instead of
+// being silently labelled as buyers.
+const LEAD_INTENTS = ['buy', 'rent'];
+
+const isValidLeadIntent = (intent) => LEAD_INTENTS.includes(intent);
+
 // Escape user input before using it as a MongoDB $regex pattern so search
 // text is matched literally (no regex injection / ReDoS via crafted input).
 const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -65,6 +72,8 @@ const findViewingConflict = (viewings, start, durationMinutes) => {
 module.exports = {
   LEAD_STAGES,
   isValidLeadStage,
+  LEAD_INTENTS,
+  isValidLeadIntent,
   escapeRegExp,
   MAX_SEARCH_LENGTH,
   sanitizeSearchTerm,

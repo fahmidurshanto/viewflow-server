@@ -15,6 +15,14 @@ const LeadSchema = new mongoose.Schema(
       enum: ['Enquiry', 'Contacted', 'Viewing', 'Offer', 'Closed'],
       default: 'Enquiry'
     },
+    // 'buy' (budget is a purchase price) or 'rent' (budget is monthly
+    // rent). Not required and no fake default: leads created before this
+    // field existed read back as null (unknown) until someone sets it.
+    intent: {
+      type: String,
+      enum: ['buy', 'rent'],
+      default: null
+    },
     budget: { type: Number, default: 0 },
     preferredLocation: { type: String, default: '' },
     interestedProperty: {

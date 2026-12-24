@@ -68,10 +68,12 @@ router.put('/:id', protect, async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ error: 'Property not found' });
     }
+    // Ownership/identity fields are never client-editable.
+    const { user, _id, createdAt, updatedAt, __v, ...updates } = req.body;
     const updated = await Property.findOneAndUpdate(
       { _id: req.params.id, user: req.user._id },
-      req.body,
-      { new: true }
+      updates,
+      { new: true, runValidators: true }
     );
     if (!updated) {
       return res.status(404).json({ error: 'Property not found or access denied' });

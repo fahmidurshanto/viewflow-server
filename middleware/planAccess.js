@@ -1,28 +1,22 @@
 // viewflow-server/middleware/planAccess.js
-const { getPlanLimits } = require('../config/plans');
+const {
+  getPlanLimits,
+  isSubscriptionOrTrialActive,
+  hasPlanFeature
+} = require('../config/plans');
 const Property = require('../models/Property');
-const User = require('../models/User');
 
 /**
- * Check if the user is in an active subscription or unexpired trial
- */
-const isSubscriptionOrTrialActive = (user) => {
-  if (user.subscriptionStatus === 'active') return true;
-  if (user.subscriptionStatus === 'trial') {
-    if (!user.trialEndsAt) return true;
-    return new Date(user.trialEndsAt) > new Date();
-  }
-  return false;
-};
-
-/**
- * Middleware to check property count limit before creation
+ * Property quota, enforced server-side on POST /api/properties:
+ * Starter is capped (see config/plans.js), Growth/Enterprise are
+ * unlimited, and an expired trial cannot add properties at all.
+ * (Other writes are not locked when a trial expires; only this quota
+ * and plan-gated features such as WhatsApp turn off.)
  */
 const checkPropertyLimit = async (req, res, next) => {
   try {
     const user = req.user;
-    
-    // Check if trial has expired
+
     if (user.subscriptionStatus === 'trial' && user.trialEndsAt && new Date(user.trialEndsAt) <= new Date()) {
       return res.status(403).json({
         success: false,
@@ -56,17 +50,16 @@ const checkPropertyLimit = async (req, res, next) => {
 };
 
 /**
- * Middleware to gate specific feature flags
+ * Gate a route on a plan feature flag (e.g. allowWhatsApp). The flag alone
+ * is not enough: the subscription/trial must also be active, so an expired
+ * Growth trial loses Growth features until the user subscribes.
  */
 const requireFeature = (featureName, requiredPlan = 'Growth') => {
   return (req, res, next) => {
-    const userPlan = req.user.subscriptionPlan || 'Starter';
-    const limits = getPlanLimits(userPlan);
-
-    if (!limits[featureName]) {
+    if (!hasPlanFeature(req.user, featureName)) {
       return res.status(403).json({
         success: false,
-        error: `The ${featureName} feature requires a ${requiredPlan} plan or higher.`,
+        error: `The ${featureName} feature requires an active ${requiredPlan} plan or higher.`,
         code: 'FEATURE_GATED',
         feature: featureName,
         requiredPlan
@@ -78,5 +71,7 @@ const requireFeature = (featureName, requiredPlan = 'Growth') => {
 
 module.exports = {
   checkPropertyLimit,
-  requireFeature
+  requireFeature,
+  isSubscriptionOrTrialActive,
+  hasPlanFeature
 };

@@ -6,6 +6,8 @@ const Lead = require('../models/Lead');
 const Property = require('../models/Property');
 const ActivityLog = require('../models/ActivityLog');
 const Settings = require('../models/Settings');
+const User = require('../models/User');
+const { hasPlanFeature } = require('../config/plans');
 const { protect } = require('../middleware/auth');
 const { sendEmail, sendWhatsApp } = require('../services/notificationService');
 const { findViewingConflict } = require('../utils/validation');
@@ -109,6 +111,18 @@ router.post('/', protect, async (req, res) => {
 
     const duration = Number(durationMinutes) || 45;
 
+    // Tenant isolation: an agent can only book viewings for their own
+    // property and lead.
+    if (!mongoose.isValidObjectId(property) || !mongoose.isValidObjectId(lead)) {
+      return res.status(404).json({ error: 'Property or lead not found' });
+    }
+    const [propertyDoc, leadDoc] = await Promise.all([
+      Property.findOne({ _id: property, user: req.user._id }),
+      Lead.findOne({ _id: lead, user: req.user._id })
+    ]);
+    if (!propertyDoc) return res.status(404).json({ error: 'Property not found' });
+    if (!leadDoc) return res.status(404).json({ error: 'Lead not found' });
+
     const activeViewings = await Viewing.find({
       property,
       status: { $in: ['Scheduled', 'Confirmed'] }
@@ -136,10 +150,13 @@ router.post('/', protect, async (req, res) => {
     const viewing = new Viewing(viewingData);
     const saved = await viewing.save();
 
-    const targetLead = await Lead.findById(lead);
-    if (targetLead && (targetLead.stage === 'Enquiry' || targetLead.stage === 'Contacted')) {
-      targetLead.stage = 'Viewing';
-      await targetLead.save();
+    const settings = await Settings.findOne({ user: req.user._id });
+    if (
+      settings?.autoPromoteLeadOnBooking !== false &&
+      (leadDoc.stage === 'Enquiry' || leadDoc.stage === 'Contacted')
+    ) {
+      leadDoc.stage = 'Viewing';
+      await leadDoc.save();
     }
 
     // Log activity
@@ -244,6 +261,12 @@ router.post('/public-book', async (req, res) => {
       return res.status(404).json({ error: 'Property not found' });
     }
 
+    // Agency settings drive the auto-promote toggle and the confirmation
+    // notifications below. Ownerless legacy properties get defaults.
+    const userQuery = propertyDoc.user ? { user: propertyDoc.user } : {};
+    const settings = propertyDoc.user ? await Settings.findOne(userQuery) : null;
+    const autoPromote = settings?.autoPromoteLeadOnBooking !== false;
+
     // Check collision for this property
     const conflicting = await Viewing.findOne({
       property: propertyId,
@@ -268,7 +291,10 @@ router.post('/public-book', async (req, res) => {
         name,
         email,
         phone: phone || '',
-        stage: 'Viewing',
+        stage: autoPromote ? 'Viewing' : 'Enquiry',
+        // A booking against a rental listing is a rent lead (budget is
+        // monthly rent); against a sale listing it is a buy lead.
+        intent: propertyDoc.type === 'Rent' ? 'rent' : 'buy',
         budget: propertyDoc.price || 0,
         preferredLocation: propertyDoc.address?.city || '',
         interestedProperty: propertyId,
@@ -278,8 +304,16 @@ router.post('/public-book', async (req, res) => {
       });
       await leadDoc.save();
     } else {
-      if (leadDoc.stage === 'Enquiry' || leadDoc.stage === 'Contacted') {
+      if (
+        autoPromote &&
+        (leadDoc.stage === 'Enquiry' || leadDoc.stage === 'Contacted')
+      ) {
         leadDoc.stage = 'Viewing';
+      }
+      // Fill in intent only when unknown; never overwrite a known intent
+      // just because this booking is for the other listing type.
+      if (!leadDoc.intent) {
+        leadDoc.intent = propertyDoc.type === 'Rent' ? 'rent' : 'buy';
       }
       if (notes) {
         leadDoc.notes = (leadDoc.notes ? leadDoc.notes + '\n\n' : '') + `[Public Booking Note]: ${notes}`;
@@ -315,9 +349,7 @@ router.post('/public-book', async (req, res) => {
       isRead: false
     });
 
-    // Send immediate confirmation email to client
-    const userQuery = propertyDoc.user ? { user: propertyDoc.user } : {};
-    const settings = await Settings.findOne(userQuery);
+    // Send immediate confirmation email to client (settings fetched above)
 
     const formattedDate = startTime.toLocaleDateString([], {
       weekday: 'short',
@@ -330,7 +362,7 @@ router.post('/public-book', async (req, res) => {
       ? `${propertyDoc.address.street || ''}${propertyDoc.address.city ? ', ' + propertyDoc.address.city : ''}`.trim() || 'Property Location'
       : 'Property Location';
 
-    sendEmail({
+    if (settings?.enableEmailConfirmation !== false) sendEmail({
       to: email,
       subject: `Viewing Confirmed: ${propertyDoc.title}`,
       html: `
@@ -353,8 +385,21 @@ router.post('/public-book', async (req, res) => {
       settings
     }).catch(err => console.error('Booking confirmation email error:', err));
 
-    // Send confirmation WhatsApp alert
-    if (phone) {
+    // Send confirmation WhatsApp alert. WhatsApp is a Growth+ feature, so
+    // gate on the property owner's plan server-side (this endpoint is
+    // public; the visitor's plan is meaningless). Starter owners still get
+    // the booking + email confirmation, just no WhatsApp message.
+    let owner = null;
+    try {
+      owner = propertyDoc.user
+        ? await User.findById(propertyDoc.user).select(
+            'subscriptionPlan subscriptionStatus trialEndsAt'
+          )
+        : null;
+    } catch {
+      owner = null; // booking already saved; WhatsApp simply does not send
+    }
+    if (phone && hasPlanFeature(owner, 'allowWhatsApp')) {
       sendWhatsApp({
         to: phone,
         message: `Hi ${name}! Your viewing for ${propertyDoc.title} is confirmed for ${formattedDate} at ${formattedTime}. Location: ${locationStr}. - ${settings?.agencyName || 'ViewFlow'}`,

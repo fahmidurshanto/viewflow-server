@@ -36,9 +36,13 @@ const SettingsSchema = new mongoose.Schema(
       type: Boolean,
       default: true
     },
+    // Hours before a viewing to dispatch its reminder. The scheduler
+    // clamps legacy/out-of-range values into this same window.
     reminderHoursBefore: {
       type: Number,
-      default: 2
+      default: 2,
+      min: 0.25,
+      max: 168
     },
     autoPromoteLeadOnBooking: {
       type: Boolean,

@@ -25,18 +25,38 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
+// Fields a tenant may change on their own settings. Everything else in the
+// body (user, _id, timestamps, ...) is ignored so ownership cannot move.
+const SETTINGS_FIELDS = [
+  'agencyName', 'agentEmail', 'agentPhone', 'emailSignature',
+  'enableEmailConfirmation', 'enableEmailReminder', 'enableWhatsAppReminder',
+  'reminderHoursBefore', 'autoPromoteLeadOnBooking',
+  'emailReminderSubject', 'emailReminderBody', 'whatsappReminderBody'
+];
+
 // UPDATE settings (Protected - tenant isolated)
 router.put('/', protect, async (req, res) => {
   try {
+    const updates = {};
+    for (const field of SETTINGS_FIELDS) {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    }
+    if (updates.reminderHoursBefore !== undefined) {
+      const hours = Number(updates.reminderHoursBefore);
+      if (!Number.isFinite(hours) || hours < 0.25 || hours > 168) {
+        return res.status(400).json({
+          error: 'reminderHoursBefore must be a number between 0.25 and 168 (hours before the viewing).'
+        });
+      }
+      updates.reminderHoursBefore = hours;
+    }
+
     const userQuery = { user: req.user._id };
     let settings = await Settings.findOne(userQuery);
     if (!settings) {
-      settings = new Settings({
-        ...req.body,
-        user: req.user._id
-      });
+      settings = new Settings({ ...updates, user: req.user._id });
     } else {
-      Object.assign(settings, req.body);
+      Object.assign(settings, updates);
     }
     await settings.save();
     res.json(settings);
@@ -45,7 +65,7 @@ router.put('/', protect, async (req, res) => {
   }
 });
 
-// TEST EMAIL (Free Gmail SMTP - Protected)
+// TEST EMAIL (Gmail SMTP via the agency's own account - Protected)
 router.post('/test-email', protect, async (req, res) => {
   try {
     const { toEmail } = req.body;

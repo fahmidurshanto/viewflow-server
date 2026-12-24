@@ -20,7 +20,10 @@ class ViewingStub {
 }
 
 stubModule('models/Lead.js', {
-  findOne: async (query) => ownedByA(LEAD_A)(query),
+  findOne: async (query) => {
+    const lead = ownedByA(LEAD_A)(query);
+    return lead ? { ...lead, stage: 'Enquiry', save: async function () { return this; } } : null;
+  },
   findById: async () => null
 });
 stubModule('models/Property.js', { findOne: async (query) => ownedByA(PROPERTY_A)(query) });
@@ -93,5 +96,34 @@ test('viewing creation rejects overlap with 409, allows adjacent slot', async ()
       body: { property: PROPERTY_A, lead: LEAD_A, scheduledDate: '2026-01-01T10:45:00.000Z', durationMinutes: 45 }
     });
     assert.equal(adjacent.status, 201);
+  });
+});
+
+test('viewing creation rejects another tenant lead or property (404)', async () => {
+  existingViewings = [];
+  await withServer(app, async (base) => {
+    const foreignLead = await request(base, 'POST', '/api/viewings', {
+      headers: asA,
+      body: {
+        property: PROPERTY_A,
+        lead: LEAD_B,
+        scheduledDate: '2026-01-02T10:00:00.000Z',
+        durationMinutes: 45
+      }
+    });
+    assert.equal(foreignLead.status, 404);
+    assert.match(foreignLead.body.error, /Lead not found/);
+
+    const foreignProperty = await request(base, 'POST', '/api/viewings', {
+      headers: asA,
+      body: {
+        property: '507f1f77bcf86cd799439013',
+        lead: LEAD_A,
+        scheduledDate: '2026-01-02T10:00:00.000Z',
+        durationMinutes: 45
+      }
+    });
+    assert.equal(foreignProperty.status, 404);
+    assert.match(foreignProperty.body.error, /Property not found/);
   });
 });

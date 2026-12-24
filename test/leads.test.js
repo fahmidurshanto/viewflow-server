@@ -136,3 +136,79 @@ test('POST rejects interestedProperty owned by another tenant', async () => {
     assert.equal(createdLeadData.interestedProperty, PROPERTY_A);
   });
 });
+
+test('POST accepts buy/rent intent, rejects anything else, defaults to null', async () => {
+  await withServer(app, async (base) => {
+    const rent = await request(base, 'POST', '/api/leads', {
+      headers: asA,
+      body: { name: 'Renter', email: 'r@example.com', phone: '5', intent: 'rent', budget: 2500 }
+    });
+    assert.equal(rent.status, 201);
+    assert.equal(createdLeadData.intent, 'rent');
+
+    const invalid = await request(base, 'POST', '/api/leads', {
+      headers: asA,
+      body: { name: 'Bad', email: 'b@example.com', phone: '5', intent: 'lease' }
+    });
+    assert.equal(invalid.status, 400);
+    assert.match(invalid.body.error, /Invalid intent/);
+
+    const omitted = await request(base, 'POST', '/api/leads', {
+      headers: asA,
+      body: { name: 'Unknown', email: 'u@example.com', phone: '5' }
+    });
+    assert.equal(omitted.status, 201);
+    // Legacy honesty: no intent sent means unknown (null), not assumed 'buy'.
+    assert.equal(createdLeadData.intent, null);
+  });
+});
+
+test('PUT/PATCH update lead intent with validation and ownership', async () => {
+  await withServer(app, async (base) => {
+    const updated = await request(base, 'PUT', `/api/leads/${LEAD_A}`, {
+      headers: asA,
+      body: { intent: 'buy', budget: 450000 }
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.intent, 'buy');
+    assert.equal(updated.body.budget, 450000);
+
+    const patched = await request(base, 'PATCH', `/api/leads/${LEAD_A}`, {
+      headers: asA,
+      body: { intent: 'rent' }
+    });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.intent, 'rent');
+
+    const invalid = await request(base, 'PUT', `/api/leads/${LEAD_A}`, {
+      headers: asA,
+      body: { intent: 'lease' }
+    });
+    assert.equal(invalid.status, 400);
+    assert.match(invalid.body.error, /Invalid intent/);
+
+    const foreign = await request(base, 'PUT', `/api/leads/${LEAD_A}`, {
+      headers: asB,
+      body: { intent: 'buy' }
+    });
+    assert.equal(foreign.status, 404);
+
+    // Clearing back to unknown is allowed.
+    const cleared = await request(base, 'PATCH', `/api/leads/${LEAD_A}`, {
+      headers: asA,
+      body: { intent: null }
+    });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.body.intent, null);
+  });
+});
+
+test('legacy lead without intent still reads back fine', async () => {
+  delete store[0].intent;
+  await withServer(app, async (base) => {
+    const { status, body } = await request(base, 'GET', `/api/leads/${LEAD_A}`, { headers: asA });
+    assert.equal(status, 200);
+    assert.equal(body.lead.intent, undefined);
+    assert.equal(body.lead.name, 'Alice Lead');
+  });
+});

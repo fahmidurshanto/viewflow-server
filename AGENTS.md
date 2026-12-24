@@ -23,22 +23,26 @@ Read `README.md` for the full API reference and deployment routes.
   `Task`, `Settings`, `ActivityLog`
 - `middleware/` — `auth.js` (JWT guard), `planAccess.js` (plan limits)
 - `services/` — `notificationService.js` (email/WhatsApp), `scheduler.js`
-  (5-minute reminder cron)
-- `config/` — `db.js` (Mongo connection), `plans.js` (plan definitions)
+  (5-minute in-process reminder cron; per-agency
+  `Settings.reminderHoursBefore` lead time, 0.25–168h, default 2)
+- `config/` — `db.js` (Mongo connection), `plans.js` (plan definitions +
+  feature gating), `cors.js` (credentialed CORS origin policy)
 - `utils/` — `templateEngine.js` (message templates)
 - `seed.js` — demo account + data seeder, the single seed path (see warning below)
 - `services/demoData.js` — shared demo fixtures, reset/seed gates
 - `middleware/roles.js` — `requireRole` gate for admin-only endpoints
-- `utils/validation.js` — stage allow-list, regex escape, JWT secret check, viewing overlap
+- `utils/validation.js` — stage/intent allow-lists, regex escape, JWT secret check, viewing overlap
 - `test/` — `node:test` suite (models stubbed in require cache, no MongoDB)
 
 ## Run locally
 
 ```bash
-npm install
-cp .env.example .env   # then fill in real values
+npm ci
+cp .env.example .env   # then fill in real values (see README minimum set)
 npm run dev            # nodemon, http://localhost:5000
 npm start              # plain node, for production-style runs
+# health: curl http://localhost:5000/api/health
+# frontend pairing: NEXT_PUBLIC_API_URL=http://localhost:5000/api
 ```
 
 Warning: `npm run seed` creates/refreshes the demo account
@@ -53,7 +57,8 @@ the demo account before any production use. The reset-demo endpoints need
 Names only — real values belong in `.env`, never in git. See
 `.env.example` and the README table for descriptions.
 
-- `PORT`, `NODE_ENV`, `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`
+- `PORT`, `NODE_ENV`, `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`,
+  optional `CORS_ORIGINS` (extra exact origins, comma-separated)
 - Dev/demo only: `SEED_DEMO_PASSWORD`, `ENABLE_DEMO_RESET`
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - `GMAIL_USER`, `GMAIL_APP_PASSWORD`
@@ -90,9 +95,23 @@ Names only — real values belong in `.env`, never in git. See
 - `GET /api/properties` requires auth and returns only the caller's
   properties. The public single-property endpoint used by the booking page
   strips the owner email — keep it that way.
-- CORS is credentialed: only `FRONTEND_URL` (comma-separated list allowed),
-  localhost, and `*.vercel.app` origins are accepted. Do not switch to a
-  wildcard origin.
+- CORS is credentialed and exact-origin only (`config/cors.js`):
+  `FRONTEND_URL` plus `CORS_ORIGINS` entries always; localhost/127.0.0.1
+  on any port only when `NODE_ENV != production`. No wildcard, no
+  `*.vercel.app` — preview origins must be listed in `CORS_ORIGINS`.
+- Lead `intent` is `'buy' | 'rent' | null`; null means unknown (legacy
+  leads) — never default it to `'buy'`. Rent budgets are monthly, buy
+  budgets are purchase prices; keep them separate in any totals.
+- WhatsApp sends are plan-gated server-side on every path (test endpoint,
+  scheduler reminders, public-booking confirmation) via
+  `hasPlanFeature(user, 'allowWhatsApp')` — plan flag plus active
+  subscription/unexpired trial. New WhatsApp paths must gate the same way.
+  PDF export has no server endpoint (`allowPdfExport` is a frontend flag)
+  and there is no lead quota; do not claim either is server-enforced.
+- Existing Stripe subscribers change plan via the billing portal, not a
+  new Checkout (checkout returns 409 for them, preventing duplicate
+  subscriptions); proration is Stripe portal configuration, and the
+  webhook syncs `customer.subscription.updated` back.
 - Data is tenant-scoped by owner. New queries must filter by the
   authenticated user unless the endpoint is deliberately public.
 
@@ -102,7 +121,10 @@ See README "Deployment" for both supported routes:
 
 - Route A — cPanel/Passenger shared hosting (API) + Vercel (frontend).
   On Passenger, restart by touching `tmp/restart.txt` after every
-  `git pull` or `.env` change.
+  `git pull` or `.env` change. The reminder scheduler is in-process:
+  if Passenger idles/recycles the app, reminders wait for the next
+  request (and are missed after the viewing passes) — one always-on
+  instance is required for reliable reminders.
 - Route B — VPS / Docker / local with plain `npm start`.
 
 ## Tests

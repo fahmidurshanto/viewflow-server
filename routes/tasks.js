@@ -41,10 +41,11 @@ router.put('/:id', protect, async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ error: 'Task not found' });
     }
+    const { user, _id, createdAt, updatedAt, __v, ...updates } = req.body;
     const updated = await Task.findOneAndUpdate(
       { _id: req.params.id, user: req.user._id },
-      req.body,
-      { new: true }
+      updates,
+      { new: true, runValidators: true }
     );
     if (!updated) {
       return res.status(404).json({ error: 'Task not found or access denied' });

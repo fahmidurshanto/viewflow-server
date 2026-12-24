@@ -3,6 +3,7 @@ const router = express.Router();
 const stripe = process.env.STRIPE_SECRET_KEY ? require('stripe')(process.env.STRIPE_SECRET_KEY) : null;
 const { protect } = require('../middleware/auth');
 const User = require('../models/User');
+const { getPrimaryFrontendUrl } = require('../config/cors');
 
 // Plan prices in USD cents
 const PLAN_PRICES = {
@@ -17,6 +18,52 @@ const PLAN_PRICES = {
   Enterprise: {
     monthly: 19900, // $199.00
     yearly: 190800  // $1,908.00 ($159/mo)
+  }
+};
+
+// Resolve plan + billing cycle from a Stripe subscription object. The price
+// actually on the subscription wins over checkout metadata, because a plan
+// change made in the Stripe billing portal updates the price but not our
+// metadata. Returns null when neither identifies a known plan.
+const planFromSubscription = (subscription) => {
+  const item = subscription?.items?.data?.[0];
+  const unitAmount = item?.price?.unit_amount;
+  const interval = item?.price?.recurring?.interval;
+  if (unitAmount && interval) {
+    const cycle = interval === 'year' ? 'yearly' : interval === 'month' ? 'monthly' : null;
+    if (cycle) {
+      for (const [plan, prices] of Object.entries(PLAN_PRICES)) {
+        if (prices[cycle] === unitAmount) return { plan, billingCycle: cycle };
+      }
+    }
+  }
+  const metaPlan = subscription?.metadata?.plan;
+  if (['Starter', 'Growth', 'Enterprise'].includes(metaPlan)) {
+    return {
+      plan: metaPlan,
+      billingCycle: subscription.metadata.billingCycle === 'yearly' ? 'yearly' : 'monthly'
+    };
+  }
+  return null;
+};
+
+// Map Stripe subscription status onto our subscriptionStatus enum.
+// Returns null for statuses we do not model (leave the stored value alone).
+const subscriptionStatusFromStripe = (stripeStatus) => {
+  switch (stripeStatus) {
+    case 'active':
+      return 'active';
+    case 'trialing':
+      return 'trial';
+    case 'past_due':
+    case 'unpaid':
+    case 'incomplete':
+      return 'past_due';
+    case 'canceled':
+    case 'incomplete_expired':
+      return 'expired';
+    default:
+      return null;
   }
 };
 
@@ -35,15 +82,29 @@ router.post('/create-checkout-session', protect, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid billing cycle' });
     }
 
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+
+    if (
+      user.stripeSubscriptionId &&
+      ['active', 'past_due'].includes(user.subscriptionStatus)
+    ) {
+      return res.status(409).json({
+        success: false,
+        code: 'EXISTING_SUBSCRIPTION',
+        error:
+          'You already have a subscription. Use Manage billing (the Stripe ' +
+          'billing portal) to change plan, update your card or cancel — ' +
+          'starting a new Checkout would create a second subscription.'
+      });
+    }
+
     if (!process.env.STRIPE_SECRET_KEY || !stripe) {
       return res.status(500).json({
         success: false,
         error: 'Stripe Secret Key is not configured on the server. Please add STRIPE_SECRET_KEY in viewflow-server/.env'
       });
     }
-
-    const user = await User.findById(req.user._id);
-    if (!user) return res.status(404).json({ success: false, error: 'User not found' });
 
     // 1. Get or create Stripe Customer
     let customerId = user.stripeCustomerId;
@@ -62,7 +123,7 @@ router.post('/create-checkout-session', protect, async (req, res) => {
     }
 
     const priceInCents = PLAN_PRICES[plan][billingCycle];
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const frontendUrl = getPrimaryFrontendUrl();
 
     // 2. Create Stripe Checkout Session
     const session = await stripe.checkout.sessions.create({
@@ -216,7 +277,7 @@ router.post('/create-portal-session', protect, async (req, res) => {
       });
     }
 
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const frontendUrl = getPrimaryFrontendUrl();
     const portalSession = await stripe.billingPortal.sessions.create({
       customer: user.stripeCustomerId,
       return_url: `${frontendUrl}/?tab=pricing`
@@ -294,6 +355,42 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
         break;
       }
 
+      case 'customer.subscription.updated': {
+        // Plan changes / cancellations made in the Stripe billing portal
+        // land here. Without this case the stored plan would go stale.
+        const subscription = event.data.object;
+        const customerId = subscription.customer;
+        if (customerId) {
+          const status = subscriptionStatusFromStripe(subscription.status);
+          const resolved = planFromSubscription(subscription);
+          const update = { stripeSubscriptionId: subscription.id };
+          if (status) update.subscriptionStatus = status;
+          if (status === 'expired') {
+            update.subscriptionPlan = 'Starter';
+          } else if (resolved) {
+            update.subscriptionPlan = resolved.plan;
+            update.subscriptionBillingCycle = resolved.billingCycle;
+          }
+          await User.findOneAndUpdate({ stripeCustomerId: customerId }, update);
+          console.log(
+            `🔄 Subscription updated for customer ${customerId} ` +
+            `(${update.subscriptionPlan || 'plan unchanged'}, ${status || subscription.status})`
+          );
+        }
+        break;
+      }
+
+      case 'invoice.payment_failed': {
+        const invoice = event.data.object;
+        if (invoice.customer) {
+          await User.findOneAndUpdate(
+            { stripeCustomerId: invoice.customer },
+            { subscriptionStatus: 'past_due' }
+          );
+        }
+        break;
+      }
+
       case 'customer.subscription.deleted': {
         const subscription = event.data.object;
         const customerId = subscription.customer;
@@ -323,4 +420,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
 });
 
 module.exports = router;
+module.exports.PLAN_PRICES = PLAN_PRICES;
+module.exports.planFromSubscription = planFromSubscription;
+module.exports.subscriptionStatusFromStripe = subscriptionStatusFromStripe;
 

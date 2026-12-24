@@ -86,9 +86,38 @@ const demoProperties = (userId) => [
     specs: { bedrooms: 1, bathrooms: 1, areaSqFt: 980 },
     images: ['https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1200&q=80'],
     featured: false
+  },
+  {
+    user: userId,
+    title: 'Sunny Two-Bedroom Apartment near Central Park',
+    description: 'Bright corner apartment with park views, in-unit laundry and a 24-hour doorman.',
+    price: 2850,
+    type: 'Rent',
+    propertyType: 'Apartment',
+    status: 'Available',
+    address: { street: '310 West 86th Street, Apt 7C', city: 'New York', state: 'NY', zipCode: '10024' },
+    specs: { bedrooms: 2, bathrooms: 1, areaSqFt: 1050 },
+    images: ['https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1200&q=80'],
+    featured: false
+  },
+  {
+    user: userId,
+    title: 'Brick Townhouse with Private Garden',
+    description: 'Three-storey townhouse with a landscaped garden, renovated kitchen and finished basement.',
+    price: 625000,
+    type: 'Sale',
+    propertyType: 'House',
+    status: 'Sold/Let',
+    address: { street: '18 Willow Court', city: 'Chicago', state: 'IL', zipCode: '60614' },
+    specs: { bedrooms: 4, bathrooms: 3, areaSqFt: 2600 },
+    images: ['https://images.unsplash.com/photo-1568605114967-8130f3a36994?auto=format&fit=crop&w=1200&q=80'],
+    featured: false
   }
 ];
 
+// Lead intent is explicit: 'buy' budgets are purchase prices, 'rent'
+// budgets are monthly rent. The mix below keeps the two apart so pipeline
+// totals never add rent to sale value.
 const demoLeads = (userId, properties) => [
   {
     user: userId,
@@ -96,6 +125,7 @@ const demoLeads = (userId, properties) => [
     email: 'sarah.j@example.com',
     phone: '+1 (555) 234-5678',
     stage: 'Viewing',
+    intent: 'buy',
     budget: 900000,
     preferredLocation: 'Miami, FL',
     interestedProperty: properties[0]._id,
@@ -108,6 +138,7 @@ const demoLeads = (userId, properties) => [
     email: 'm.chang@example.com',
     phone: '+1 (555) 876-5432',
     stage: 'Offer',
+    intent: 'rent',
     budget: 3800,
     preferredLocation: 'New York, NY',
     interestedProperty: properties[1]._id,
@@ -119,7 +150,8 @@ const demoLeads = (userId, properties) => [
     name: 'David & Emma Vance',
     email: 'vance.family@example.com',
     phone: '+1 (555) 345-6789',
-    stage: 'Contacted',
+    stage: 'Viewing',
+    intent: 'buy',
     budget: 520000,
     preferredLocation: 'Austin, TX',
     interestedProperty: properties[2]._id,
@@ -132,56 +164,134 @@ const demoLeads = (userId, properties) => [
     email: 'robert@sterlingholdings.com',
     phone: '+1 (555) 901-2345',
     stage: 'Enquiry',
+    intent: 'buy',
     budget: 1200000,
     preferredLocation: 'Miami Bay',
     interestedProperty: properties[0]._id,
     notes: 'Investor looking for high rental yield property.',
     source: 'Walk-in'
+  },
+  {
+    user: userId,
+    name: 'Priya Nair',
+    email: 'priya.nair@example.com',
+    phone: '+1 (555) 678-9012',
+    stage: 'Viewing',
+    intent: 'rent',
+    budget: 2900,
+    preferredLocation: 'Upper West Side, NY',
+    interestedProperty: properties[4]._id,
+    notes: 'Relocating for work; wants a 12-month lease from next month.',
+    source: 'Website'
+  },
+  {
+    user: userId,
+    name: 'James Okafor',
+    email: 'j.okafor@example.com',
+    phone: '+1 (555) 456-7890',
+    stage: 'Contacted',
+    intent: 'rent',
+    budget: 2700,
+    preferredLocation: 'New York, NY',
+    interestedProperty: properties[4]._id,
+    notes: 'Asked about parking and whether pets are allowed.',
+    source: 'Direct Call'
+  },
+  {
+    user: userId,
+    name: 'Elena Petrova',
+    email: 'elena.p@example.com',
+    phone: '+1 (555) 789-0123',
+    stage: 'Closed',
+    intent: 'buy',
+    budget: 635000,
+    preferredLocation: 'Chicago, IL',
+    interestedProperty: properties[5]._id,
+    notes: 'Completed purchase of the Willow Court townhouse.',
+    source: 'Referral'
   }
 ];
 
-const demoSchedule = () => {
-  const today = new Date();
-  const tomorrow10am = new Date(today);
-  tomorrow10am.setDate(tomorrow10am.getDate() + 1);
-  tomorrow10am.setHours(10, 0, 0, 0);
-  const dayAfter2pm = new Date(today);
-  dayAfter2pm.setDate(dayAfter2pm.getDate() + 2);
-  dayAfter2pm.setHours(14, 0, 0, 0);
-  return { today, tomorrow10am, dayAfter2pm };
+// Relative schedule with a realistic spread of days and times of day
+// (server-local wall clock, stored as UTC by MongoDB) — not every viewing
+// at the same minute. One completed viewing sits in the past.
+const demoSchedule = (now = new Date()) => {
+  const at = (dayOffset, hour, minute) => {
+    const date = new Date(now);
+    date.setDate(date.getDate() + dayOffset);
+    date.setHours(hour, minute, 0, 0);
+    return date;
+  };
+  return {
+    today: now,
+    completedYesterday: at(-1, 15, 0),
+    tomorrowMorning: at(1, 9, 30),
+    tomorrowAfternoon: at(1, 13, 30),
+    dayAfterLateMorning: at(2, 11, 0),
+    inThreeDaysAfternoon: at(3, 16, 0),
+    inFourDaysEvening: at(4, 17, 45)
+  };
 };
 
 const demoViewings = (userId, properties, leads) => {
-  const { tomorrow10am, dayAfter2pm } = demoSchedule();
+  const schedule = demoSchedule();
   return [
+    {
+      user: userId,
+      property: properties[5]._id,
+      lead: leads[6]._id,
+      scheduledDate: schedule.completedYesterday,
+      durationMinutes: 60,
+      status: 'Completed',
+      reminderSent: true,
+      feedback: { rating: 5, comments: 'Loved the garden; offer followed the same day.', interestedInOffer: true }
+    },
     {
       user: userId,
       property: properties[0]._id,
       lead: leads[0]._id,
-      scheduledDate: tomorrow10am,
+      scheduledDate: schedule.tomorrowMorning,
       durationMinutes: 45,
       status: 'Scheduled',
-      notes: 'First time viewing with client'
+      reminderSent: false
+    },
+    {
+      user: userId,
+      property: properties[4]._id,
+      lead: leads[4]._id,
+      scheduledDate: schedule.tomorrowAfternoon,
+      durationMinutes: 30,
+      status: 'Scheduled',
+      reminderSent: false
     },
     {
       user: userId,
       property: properties[2]._id,
       lead: leads[2]._id,
-      scheduledDate: dayAfter2pm,
+      scheduledDate: schedule.dayAfterLateMorning,
       durationMinutes: 45,
       status: 'Scheduled',
-      notes: 'Second viewing, bringing their contractor'
+      reminderSent: false
+    },
+    {
+      user: userId,
+      property: properties[1]._id,
+      lead: leads[1]._id,
+      scheduledDate: schedule.inThreeDaysAfternoon,
+      durationMinutes: 45,
+      status: 'Scheduled',
+      reminderSent: false
     }
   ];
 };
 
 const demoTasks = (userId, properties, leads) => {
-  const { today, tomorrow10am, dayAfter2pm } = demoSchedule();
+  const schedule = demoSchedule();
   return [
     {
       user: userId,
       title: 'Send HOA documents to Sarah Jenkins',
-      dueDate: tomorrow10am,
+      dueDate: schedule.tomorrowMorning,
       priority: 'High',
       status: 'Pending',
       relatedLead: leads[0]._id,
@@ -189,8 +299,8 @@ const demoTasks = (userId, properties, leads) => {
     },
     {
       user: userId,
-      title: 'Review Counter-offer with Landlord for Apt 38A',
-      dueDate: today,
+      title: 'Review counter-offer with landlord for Apt 38A',
+      dueDate: schedule.today,
       priority: 'High',
       status: 'In Progress',
       relatedLead: leads[1]._id,
@@ -198,30 +308,81 @@ const demoTasks = (userId, properties, leads) => {
     },
     {
       user: userId,
-      title: 'Confirm Austin Viewing with David & Emma',
-      dueDate: dayAfter2pm,
+      title: 'Confirm Austin viewing with David & Emma',
+      dueDate: schedule.dayAfterLateMorning,
       priority: 'Medium',
       status: 'Pending',
       relatedLead: leads[2]._id,
       relatedProperty: properties[2]._id
+    },
+    {
+      user: userId,
+      title: 'Send lease application form to Priya Nair',
+      dueDate: schedule.inFourDaysEvening,
+      priority: 'Medium',
+      status: 'Pending',
+      relatedLead: leads[4]._id,
+      relatedProperty: properties[4]._id
     }
   ];
 };
 
+// Activity feed / notifications: a deliberate unread/read mix (3 unread of
+// 6) so the notification badge matches the unread items in the list.
 const demoActivities = (userId, leads) => [
   {
     user: userId,
     lead: leads[0]._id,
     type: 'Call',
-    note: 'Initial phone call to qualify budget ($900k) and timeline. Confirmed Viewing for tomorrow 10:00 AM.',
-    author: 'Lead Agent'
+    title: 'Qualification call',
+    note: 'Initial phone call to qualify budget ($900k) and timeline. Confirmed viewing for tomorrow 9:30 AM.',
+    author: 'Lead Agent',
+    isRead: false
   },
   {
     user: userId,
     lead: leads[1]._id,
     type: 'Stage Changed',
-    note: 'Moved to "Offer" stage after receiving written intent to lease.',
-    author: 'Lead Agent'
+    title: 'Pipeline Stage Updated',
+    note: 'Moved to "Offer" stage after receiving written intent to lease at $3,500/month.',
+    author: 'Lead Agent',
+    isRead: false
+  },
+  {
+    user: userId,
+    lead: leads[4]._id,
+    type: 'Viewing Booked',
+    title: 'New Viewing Scheduled',
+    note: 'Priya Nair booked the Central Park apartment for tomorrow 1:30 PM.',
+    author: 'Client (Portal)',
+    isRead: false
+  },
+  {
+    user: userId,
+    lead: leads[2]._id,
+    type: 'Email',
+    title: 'Virtual tour sent',
+    note: 'Sent the Austin family home virtual tour video and neighborhood stats.',
+    author: 'Lead Agent',
+    isRead: true
+  },
+  {
+    user: userId,
+    lead: leads[6]._id,
+    type: 'Viewing Completed',
+    title: 'Viewing marked as Completed',
+    note: 'Elena Petrova rated the townhouse viewing 5/5; purchase has since closed.',
+    author: 'Lead Agent',
+    isRead: true
+  },
+  {
+    user: userId,
+    lead: leads[3]._id,
+    type: 'General',
+    title: 'New enquiry',
+    note: 'Robert Sterling enquired about the waterfront villa as a rental-yield investment.',
+    author: 'Lead Agent',
+    isRead: true
   }
 ];
 
@@ -254,6 +415,7 @@ module.exports = {
   resolveDemoPassword,
   demoProperties,
   demoLeads,
+  demoSchedule,
   demoViewings,
   demoTasks,
   demoActivities,

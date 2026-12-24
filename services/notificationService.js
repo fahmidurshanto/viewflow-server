@@ -1,9 +1,10 @@
 const nodemailer = require('nodemailer');
 
 /**
- * Dispatch an email notification using 100% FREE Gmail SMTP.
- * No domain verification or paid subscriptions required.
- * Allows sending real emails directly to any Gmail, Yahoo, Outlook, or corporate inbox.
+ * Dispatch an email notification through the agency's own Gmail account
+ * (Gmail SMTP with a Google App Password). Google's sending limits and
+ * account policies apply. Without GMAIL_USER / GMAIL_APP_PASSWORD the send
+ * is simulated and only written to the server log.
  */
 const sendEmail = async ({ to, subject, html, settings }) => {
   if (!to) return { success: false, reason: 'No recipient email specified' };
@@ -37,7 +38,7 @@ const sendEmail = async ({ to, subject, html, settings }) => {
   }
 
   // Graceful simulation when credentials are not yet entered
-  console.log(`📧 [FREE EMAIL DISPATCH (SIMULATED)] To: "${to}" | Subject: "${subject}"`);
+  console.log(`📧 [EMAIL DISPATCH (SIMULATED)] To: "${to}" | Subject: "${subject}"`);
   return {
     success: true,
     simulated: true,
@@ -46,7 +47,7 @@ const sendEmail = async ({ to, subject, html, settings }) => {
 };
 
 /**
- * Dispatch an instant mobile alert via WhatsApp using Meta's official WhatsApp Cloud API
+ * Dispatch a WhatsApp alert using Meta's official WhatsApp Cloud API
  * (with optional CallMeBot fallback if WHATSAPP_API_KEY is configured).
  */
 const sendWhatsApp = async ({ to, message, settings }) => {
