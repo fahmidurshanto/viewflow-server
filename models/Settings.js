@@ -51,7 +51,7 @@ const SettingsSchema = new mongoose.Schema(
     // Custom Reminder Templates with Placeholders
     emailReminderSubject: {
       type: String,
-      default: 'Reminder: Upcoming Viewing for {propertyTitle} at {viewingTime}'
+      default: 'Reminder: Upcoming Viewing for {propertyTitle} on {viewingDate} at {viewingTime}'
     },
     emailReminderBody: {
       type: String,

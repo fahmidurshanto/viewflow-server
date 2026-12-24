@@ -2,11 +2,11 @@
  * Interpolates dynamic variables into template strings.
  * Example: "Hi {clientName}, viewing at {viewingTime}" -> "Hi Sarah, viewing at 10:00 AM"
  */
-const DEFAULT_EMAIL_SUBJECT = 'Reminder: Upcoming Viewing for {propertyTitle} at {viewingTime}';
+const DEFAULT_EMAIL_SUBJECT = 'Reminder: Upcoming Viewing for {propertyTitle} on {viewingDate} at {viewingTime}';
 
 const DEFAULT_EMAIL_BODY = `Dear {clientName},
 
-This is a friendly reminder that your private property viewing is scheduled for today.
+This is a friendly reminder that your private property viewing is scheduled for {viewingDate} at {viewingTime}.
 
 Viewing Details:
 • Property: {propertyTitle}
@@ -18,7 +18,7 @@ If you need to reschedule or have any questions ahead of time, please reply dire
 
 {emailSignature}`;
 
-const DEFAULT_WHATSAPP_BODY = `Hi {clientName}! Friendly reminder from {agencyName}: your property viewing for "{propertyTitle}" is scheduled for today at {viewingTime}. Location: {location}. See you there!`;
+const DEFAULT_WHATSAPP_BODY = `Hi {clientName}! Friendly reminder from {agencyName}: your property viewing for "{propertyTitle}" is scheduled for {viewingDate} at {viewingTime}. Location: {location}. See you there!`;
 
 const renderTemplate = (template, variables = {}) => {
   if (!template || typeof template !== 'string') return '';
