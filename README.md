@@ -34,9 +34,13 @@ This repository is the **API server**. The web client lives in
 - **Activities & notifications** — activity log with read/unread state.
 - **Settings** — per-agency profile, email/WhatsApp reminder templates and
   toggles, reminder lead time, and test-send endpoints.
-- **Reminders** — a cron scheduler checks every 5 minutes for upcoming
-  viewings and sends email (Gmail SMTP via Nodemailer) and WhatsApp
-  (CallMeBot) reminders using the agency's templates.
+- **Reminders** — a cron scheduler checks every 5 minutes for viewings
+  starting within 2 hours and sends email (Gmail SMTP via Nodemailer,
+  using your own `GMAIL_USER` / `GMAIL_APP_PASSWORD`) and WhatsApp
+  (Meta WhatsApp Cloud API, using your own `WHATSAPP_ACCESS_TOKEN` /
+  `WHATSAPP_PHONE_NUMBER_ID`) reminders using the agency's templates.
+  Both channels are optional: without provider credentials in `.env`,
+  messages are simulated and only written to the server log.
 - **Image uploads** — up to 8 images per request (10 MB each) via Multer,
   stored on Cloudinary.
 - **Stripe billing** — Checkout sessions for Starter / Growth / Enterprise
@@ -58,7 +62,7 @@ This repository is the **API server**. The web client lives in
 | Auth | jsonwebtoken, bcryptjs, cookie-parser |
 | Billing | Stripe |
 | Uploads | Multer + Cloudinary |
-| Email / WhatsApp | Nodemailer (Gmail SMTP), CallMeBot API |
+| Email / WhatsApp | Nodemailer (Gmail SMTP, optional), Meta WhatsApp Cloud API (optional) |
 | Scheduling | node-cron |
 | Security | Helmet, CORS, express-rate-limit |
 | Dev | nodemon, dotenv |
